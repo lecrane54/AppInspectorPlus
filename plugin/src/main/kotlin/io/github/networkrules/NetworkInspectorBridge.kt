@@ -1,6 +1,10 @@
 package io.github.networkrules
 
+import com.android.tools.adtui.model.Range
 import com.android.tools.idea.appinspection.inspectors.network.model.NetworkInspectorClient
+import com.android.tools.idea.appinspection.inspectors.network.model.NetworkInspectorDataSource
+import com.android.tools.idea.appinspection.inspectors.network.model.NetworkInspectorModel
+import com.android.tools.idea.appinspection.inspectors.network.model.connections.ConnectionData
 import com.android.tools.idea.appinspection.inspectors.network.model.rules.RuleData
 import com.android.tools.idea.appinspection.inspectors.network.model.rules.RuleDataListener
 import com.android.tools.idea.appinspection.inspectors.network.model.rules.RuleVariable
@@ -19,6 +23,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import studio.network.inspection.NetworkInspectorProtocol.InterceptCommand
 import javax.swing.JComponent
+import javax.swing.JTable
 import javax.swing.event.TableModelListener
 
 /**
@@ -85,6 +90,48 @@ object NetworkInspectorBridge {
     fun ruleDetailViewsOnScreen(project: Project): List<RuleDetailsView> {
         val tw = ToolWindowManager.getInstance(project).getToolWindow(APP_INSPECTION_TOOL_WINDOW) ?: return emptyList()
         return tw.contentManager.contents.flatMap { UIUtil.findComponentsOfType(it.component, RuleDetailsView::class.java) }
+    }
+
+    private const val CONNECTIONS_TABLE_MODEL = "com.android.tools.idea.appinspection.inspectors.network.view.connectionsview.ConnectionsTableModel"
+    private const val CONNECTIONS_VIEW = "com.android.tools.idea.appinspection.inspectors.network.view.connectionsview.ConnectionsView"
+
+    /** Studio's Connection View tables currently in the App Inspection tool window. */
+    fun connectionTablesOnScreen(project: Project): List<JTable> {
+        val tw = ToolWindowManager.getInstance(project).getToolWindow(APP_INSPECTION_TOOL_WINDOW) ?: return emptyList()
+        return tw.contentManager.contents.flatMap { UIUtil.findComponentsOfType(it.component, JTable::class.java) }
+            .filter { it.model.javaClass.name == CONNECTIONS_TABLE_MODEL }
+    }
+
+    /**
+     * The captured traffic of each Network Inspector session on screen. Studio keeps every call of a
+     * session (not just the rows the timeline selection shows) in the model's data source; the
+     * Connection View's mouse listener is the way in (`ConnectionsView.model`).
+     */
+    fun capturedTraffic(project: Project): List<CapturedTraffic> =
+        connectionTablesOnScreen(project).mapNotNull { table ->
+            table.mouseListeners.asSequence()
+                .flatMap { listOf(it) + listOfNotNull((it as? WrappingListener)?.wrapped) }
+                .mapNotNull { connectionsView(it) }
+                .firstOrNull()
+                ?.let { view -> runCatching { field(view, "model") as NetworkInspectorModel }.getOrNull() }
+                ?.let(::CapturedTraffic)
+        }.distinctBy { System.identityHashCode(it.model) }
+
+    private fun connectionsView(listener: Any): Any? = listener.javaClass.declaredFields
+        .firstOrNull { it.type.name == CONNECTIONS_VIEW }
+        ?.let { f -> runCatching { f.isAccessible = true; f.get(listener) }.getOrNull() }
+
+    /** A listener of ours that wraps one of Studio's, so Studio's can still be found behind it. */
+    interface WrappingListener {
+        val wrapped: Any
+    }
+
+    /** One session's captured calls. */
+    class CapturedTraffic(val model: NetworkInspectorModel) {
+        private val dataSource = field(model, "dataSource") as NetworkInspectorDataSource
+
+        /** Every call Studio holds for this session. */
+        fun all(): List<ConnectionData> = dataSource.queryForConnectionData(Range(0.0, Double.MAX_VALUE))
     }
 
     private fun isAlive(view: RulesTableView): Boolean =

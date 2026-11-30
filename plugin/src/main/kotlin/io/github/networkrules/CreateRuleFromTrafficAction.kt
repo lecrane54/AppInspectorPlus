@@ -14,9 +14,7 @@ import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.popup.JBPopupFactory
-import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.awt.RelativePoint
-import com.intellij.util.ui.UIUtil
 import java.awt.event.MouseEvent
 import java.awt.event.MouseListener
 import javax.swing.JTable
@@ -35,7 +33,6 @@ object TrafficRules {
     private const val WRAPPED_KEY = "io.github.networkrules.connectionsMenu"
     private const val VIEW_PACKAGE = "com.android.tools.idea.appinspection.inspectors.network.view.connectionsview"
     private const val STUDIO_LISTENER_PREFIX = "$VIEW_PACKAGE.ConnectionsView"
-    private const val TABLE_MODEL = "$VIEW_PACKAGE.ConnectionsTableModel"
 
     // Studio declares these `internal`, so they're reached by name.
     private fun connectionAt(table: JTable, viewRow: Int): ConnectionData? = runCatching {
@@ -58,7 +55,7 @@ object TrafficRules {
     fun createFrom(project: Project, connection: ConnectionData) {
         val service = SharedRulesService.getInstance(project)
         val criteria = TrafficLogic.criteria(connection.url)
-        val status = (connection as? HttpData)?.responseCode?.takeIf { it > 0 }?.toString() ?: connection.status.filter(Char::isDigit)
+        val status = statusCode(connection)
         val dialog = CreateRuleDialog(
             project,
             name = TrafficLogic.ruleName(connection.method, criteria.path),
@@ -76,8 +73,12 @@ object TrafficRules {
         if (dialog.showAndGet()) saveNewRule(project, service, dialog)
     }
 
+    /** The response's status code, or empty while it hasn't arrived. */
+    fun statusCode(connection: ConnectionData): String =
+        (connection as? HttpData)?.responseCode?.takeIf { it > 0 }?.toString() ?: connection.status.filter(Char::isDigit)
+
     /** The response as text when it is text (JSON, XML, HTML, plain); binary bodies aren't copied. */
-    private fun responseBody(connection: ConnectionData): String {
+    fun responseBody(connection: ConnectionData): String {
         val type = connection.responseType.lowercase()
         val textual = type.isEmpty() || listOf("json", "text", "xml", "html", "javascript", "x-www-form-urlencoded").any { it in type }
         if (!textual) return ""
@@ -86,11 +87,7 @@ object TrafficRules {
     }
 
     /** Studio's Connection View tables currently on screen. */
-    private fun connectionTables(project: Project): List<JTable> {
-        val tw = ToolWindowManager.getInstance(project).getToolWindow(NetworkInspectorBridge.APP_INSPECTION_TOOL_WINDOW) ?: return emptyList()
-        return tw.contentManager.contents.flatMap { UIUtil.findComponentsOfType(it.component, JTable::class.java) }
-            .filter { it.model.javaClass.name == TABLE_MODEL }
-    }
+    private fun connectionTables(project: Project): List<JTable> = NetworkInspectorBridge.connectionTablesOnScreen(project)
 
     /** The request selected in a Connection View, if any. */
     fun selectedConnection(project: Project): ConnectionData? = connectionTables(project).firstNotNullOfOrNull { table ->
@@ -109,7 +106,9 @@ object TrafficRules {
     }
 
     /** Passes everything to Studio's listener except the right-click, where it shows Studio's items plus ours. */
-    private class MenuListener(private val project: Project, private val table: JTable, private val studio: MouseListener) : MouseListener by studio {
+    private class MenuListener(private val project: Project, private val table: JTable, private val studio: MouseListener) :
+        MouseListener by studio, NetworkInspectorBridge.WrappingListener {
+        override val wrapped: Any get() = studio
         override fun mousePressed(e: MouseEvent) = if (e.isPopupTrigger) showMenu(e) else studio.mousePressed(e)
         override fun mouseReleased(e: MouseEvent) = if (e.isPopupTrigger) showMenu(e) else studio.mouseReleased(e)
 

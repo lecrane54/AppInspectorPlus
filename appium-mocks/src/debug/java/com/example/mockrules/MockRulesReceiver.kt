@@ -27,6 +27,8 @@ import android.content.Intent
  *    a rule in that file under the app's `files/network-inspector-recordings/`, to pull and commit.
  *    `--ez record true` records to `recorded/<date-time>.json`; `--ez record false` (or
  *    `--es record off`) stops
+ *  - `recordFilter` (`--es recordFilter "test.com/test,api.example.com/v2"`): record only calls whose
+ *    URL contains one of these; `--es recordFilter ""` records everything again
  *
  * The broadcast's result data is a summary, printed by `am broadcast`, so a test log shows what's on.
  */
@@ -58,6 +60,7 @@ class MockRulesReceiver : BroadcastReceiver() {
             scenario = intent.getStringExtra("scenario")?.trim()?.takeIf { it.isNotEmpty() },
             record = record,
             stopRecording = stopRecording,
+            recordFilter = if (intent.hasExtra("recordFilter")) list("recordFilter").orEmpty() else null,
         )
         if (isOrderedBroadcast) resultData = summary
     }
