@@ -17,6 +17,8 @@ import org.json.JSONObject
  * when it is JSON. Headers are not recorded (they're where tokens live). A second response for the
  * same method and path gets ` (2)`, ` (3)`… so a polling flow keeps every state.
  *
+ * With [filters] (e.g. `test.com/test`), only calls whose URL contains one of them are recorded.
+ *
  * No Android types: [sink] receives the whole file text after each recorded response.
  */
 class MockRulesRecorder(
@@ -26,7 +28,17 @@ class MockRulesRecorder(
     private val sink: (String) -> Unit,
     /** The file's current text, when a recording continues after the app restarted. */
     existingJson: String? = null,
+    /** Only URLs containing one of these (ignoring case) are recorded; empty records everything. */
+    filters: List<String> = emptyList(),
 ) {
+    @Volatile var filters: List<String> = filters
+
+    /** True when [url] passes the filters. */
+    fun accepts(url: String): Boolean {
+        val f = filters
+        return f.isEmpty() || f.any { url.contains(it, ignoreCase = true) }
+    }
+
     private val rules = mutableListOf<JSONObject>()
 
     init {
@@ -41,6 +53,7 @@ class MockRulesRecorder(
 
     /** Adds a rule for [response] (the server's answer to [request]) and writes the file. */
     fun record(request: Request, response: Response) {
+        if (!accepts(request.url.toString())) return
         val body = body(response) ?: return
         val rule = rule(request, response.code, body)
         val text = synchronized(rules) {

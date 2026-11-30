@@ -102,6 +102,7 @@ am broadcast -a com.example.mockrules.CONTROL -p <your.package> -f 0x20 <extras>
 | `--ez callServer true` | Always calls the server and rewrites its response (Studio's behavior) |
 | `--ez reload true` | Re-reads the rules files, e.g. after pushing new ones |
 | `--es record "checkout/signup-flow.json"` | [Record mode](#record-mode): every server response becomes a rule in that file. `--ez record true` records to `recorded/<date-time>.json`; `--ez record false` stops |
+| `--es recordFilter "test.com/test"` | Record only calls whose URL contains one of these (comma-separated, ignoring case). Send it with `record`, or alone to change a running recording; `--es recordFilter ""` records everything again |
 
 The state is saved in the app's preferences, so it survives the app restarting between steps.
 Reinstalling the app or `clear` resets it. `am broadcast` prints a summary such as
@@ -187,6 +188,7 @@ One run through a flow, by hand or by a test, gives fixtures to review and commi
 
 ```
 am broadcast … --es record "checkout/signup-flow.json"     # start (or continue) recording
+am broadcast … --es record "checkout/signup-flow.json" --es recordFilter "test.com/test"   # …only matching URLs
 … use the app, or run the test …
 am broadcast … --ez record false                            # stop
 adb pull /sdcard/Android/data/<your.package>/files/network-inspector-recordings/checkout/signup-flow.json \
@@ -203,7 +205,10 @@ adb pull /sdcard/Android/data/<your.package>/files/network-inspector-recordings/
   **Import Rules from File…** in Studio also works.
 * Binary and very large bodies (over 1 MB) are skipped. Recording survives the app restarting, and
   keeps adding to the same file until stopped. Reinstalling the app removes the recordings.
-* The broadcast summary shows `recording=checkout/signup-flow.json (3 rules)` while it's on.
+* With `--es recordFilter "test.com/test,api.example.com/v2"`, only calls whose URL contains one of
+  those are recorded. The filter is kept across app restarts and cleared when recording stops.
+* The broadcast summary shows `recording=checkout/signup-flow.json (3 rules)` while it's on, plus
+  `recordFilter=[…]` when a filter is set.
 
 ## Debugging
 

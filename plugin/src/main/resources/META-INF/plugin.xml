@@ -14,6 +14,7 @@
           <li><b>Rename Team…</b> and <b>Delete Team…</b> manage team folders.</li>
           <li>A <b>Variables</b> tab next to Rules lists shared variables (committed in team files), local variables (only on your machine, never committed, optionally declared in a team file) and missing ones, and lets you add, remove, share or make them local.</li>
           <li><b>Scenarios</b>: named sets of shared rules (and variable values) in <code>scenarios.json</code>, switched from a dropdown in the Rules tab and with <code>--es scenario</code> in Appium tests.</li>
+          <li><b>Record Flow</b>: press Record, use the app, press Stop, then pick which captured calls (filtered by URL, e.g. <code>test.com/test</code>) become rules and a scenario.</li>
           <li><b>Create Network Rule from Response…</b>: right-click a request in the Connection View for a rule pre-filled with its real response.</li>
           <li>Emails and tokens typed into rules are caught before they're written to a team file, with an offer to replace them by local variables.</li>
           <li><b>Create Network Rule from Endpoint…</b>: right-click a Retrofit method to make a rule for it, with a sample response built from its return type. Set your base URL under <i>Settings → Tools → Network Inspector Shared Rules</i>.</li>
@@ -102,11 +103,17 @@
             <reference ref="NetworkRulesSync.Variables"/>
         </group>
 
+        <action id="NetworkRulesSync.RecordFlow" class="io.github.networkrules.RecordFlowAction"
+                text="Record Flow…"
+                description="Record the app's calls in Network Inspector, then save the ones you pick as rules and a scenario"
+                icon="AllIcons.Debugger.Db_set_breakpoint"/>
+
         <action id="NetworkRulesSync.Scenario" class="io.github.networkrules.ScenarioComboAction"
                 text="Scenario" description="Turn on a named set of shared rules"/>
 
         <group id="NetworkRulesSync.Toolbar">
             <reference ref="NetworkRulesSync.Scenario"/>
+            <reference ref="NetworkRulesSync.RecordFlow"/>
             <reference ref="NetworkRulesSync.Refresh"/>
             <reference ref="NetworkRulesSync.Export"/>
             <reference ref="NetworkRulesSync.Import"/>
@@ -122,6 +129,7 @@
             <reference ref="NetworkRulesSync.Export"/>
             <reference ref="NetworkRulesSync.Import"/>
             <reference ref="NetworkRulesSync.ToggleByFile"/>
+            <reference ref="NetworkRulesSync.RecordFlow"/>
             <reference ref="NetworkRulesSync.CreateFromRequest"/>
             <reference ref="NetworkRulesSync.PushToDevice"/>
             <separator/>

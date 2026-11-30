@@ -131,4 +131,18 @@ class MockRulesRecorderTest {
         assertNull(MockRulesRecorder.normalizeTarget("a/b/c.json"))
         assertEquals("/users/*/orders/*", MockRulesRecorder.wildcardIds("/users/123/orders/9f8e7d6c5b4a39281716151413121110"))
     }
+
+    @Test fun `with a filter, only URLs containing it are recorded`() {
+        engine.recorder = MockRulesRecorder("checkout/flow.json", { engine.variables() }, { written = it }, filters = listOf("/V1/orders"))
+        server.enqueue(MockResponse().setBody("""{"a":1}""").setHeader("Content-Type", "application/json"))
+        server.enqueue(MockResponse().setBody("""{"b":2}""").setHeader("Content-Type", "application/json"))
+        call("/v1/profile").close()
+        call("/v1/orders/7").close()
+        assertEquals(listOf("GET /v1/orders/*"), rules().map { it.getString("name") })
+
+        engine.recorder!!.filters = emptyList()
+        server.enqueue(MockResponse().setBody("""{"c":3}""").setHeader("Content-Type", "application/json"))
+        call("/v1/profile").close()
+        assertEquals(2, engine.recorder!!.count)
+    }
 }

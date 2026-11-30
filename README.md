@@ -38,6 +38,7 @@ under **Tools → Network Inspector Shared Rules**.
 | Button | What it does |
 |---|---|
 | ⚡ **Scenario ▾** | Shows the scenario that's on and switches between scenarios (see [Scenarios](#scenarios)). |
+| ● **Record Flow…** | Records the calls your app makes until you press ■ **Stop Recording**, then lets you pick which ones to save as rules and a scenario, filtered by URL (see [Record a flow](#record-a-flow)). |
 | ⟳ **Refresh Shared Rules** | Loads every visible team's files into the Rules tab. If an app is connected, the rules go to the device **immediately**, with no restart. |
 | ⇪ **Export Shared Rules…** | Shows a checklist of your Rules-tab rules. Shared rules go back to their own file. Local rules you check go to the file you pick under "Save new rules to" (`team/file.json`). |
 | ⇩ **Import Rules from File…** | Picks one or more rules files from anywhere on disk (same JSON format) and copies them into a team folder you choose, then refreshes. If a file with that name already exists in the team, the rules are merged and you're asked before same-named rules are replaced. A `[team]` prefix left in imported rule names is removed. |
@@ -142,6 +143,37 @@ selected request. The rule dialog opens pre-filled from the real request:
 
 Studio builds that menu itself, so the plugin wraps the table's right-click to add its item after
 Studio's. If a Studio update changes that, the ⋯ and Tools entries still work.
+
+## Record a flow
+
+Turn a run through the app into rules and a scenario in one go:
+
+1. With the app connected in Network Inspector, press **● Record Flow…** in the Rules tab (also under
+   Tools). Type a **URL filter** such as `test.com/test`, or several separated by commas. A call is kept
+   when its URL contains any of them, ignoring case. Leave it empty to record every call.
+2. Use the app. The button turns into **■ Stop Recording**, and its tooltip counts the matching calls so far.
+3. Press **■ Stop Recording**. A dialog lists every call made since you pressed Record that matches
+   the filter. You can change the filter there too. Each call has a checkbox, method, status and URL,
+   and the selected call's response is shown below.
+4. Check the calls you want, then pick the **Team / File** and a **scenario** (a new name, or an
+   existing scenario to add the rules to). The file name follows the scenario name until you change it.
+   Press **Save**.
+
+* Each checked call becomes a rule, the same way as **Create Network Rule from Response…**: the method,
+  the host (as `${API_HOST}` when a variable holds that host), the path with IDs as `*`, the status
+  code and the response body. Headers aren't saved. The email/token check runs before anything is
+  written.
+* **Repeated calls:** Studio only plays back the *first* rule that matches a request, so one endpoint
+  can only return one response. When an endpoint was called more than once, only its **last** response
+  (the state the flow ended in) starts checked. If you check more than one, you get a warning.
+* The scenario turns on the whole file when the file holds only the recorded rules. Otherwise it
+  turns on each recorded rule by name, so other rules already in the file stay off. **Turn the scenario on
+  now** applies it right away (other shared rules are turned off, as with any scenario).
+* Calls are read from what Network Inspector captured, so the timeline selection doesn't matter. If
+  the app restarts during a recording, the new session's calls are included too. Calls that hadn't
+  finished when you pressed Stop are listed with status `…` and start unchecked.
+* For the same thing on a device without Studio, see record mode with `--es recordFilter` in
+  [appium-mocks](appium-mocks#record-mode).
 
 ## Scenarios
 

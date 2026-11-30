@@ -87,6 +87,9 @@ class SharedRulesService(private val project: Project) :
 
         /** Groups this developer collapsed in the Rules tab ("" is the local rules group). */
         var collapsedTeams: MutableSet<String> = linkedSetOf()
+
+        /** The last Record Flow URL filter, e.g. `test.com/test, api.example.com/v2`. */
+        var recordFilter: String = ""
     }
 
     private var data = Data()
@@ -453,27 +456,39 @@ class SharedRulesService(private val project: Project) :
      * Saves [rule] into [target] (team/file.json), replacing a same-named rule, then refreshes it into
      * Studio. The file also gets the shared variables the rule uses, never a personal value.
      */
-    fun addRuleToFile(target: String, rule: SharedRule, active: Boolean) {
+    fun addRuleToFile(target: String, rule: SharedRule, active: Boolean) = addRulesToFile(target, listOf(rule), active)
+
+    /** The rule names (without the team prefix) in [target] (team/file.json); empty when it doesn't exist. */
+    fun fileRuleNames(target: String): Set<String> =
+        existingContent(target)?.rules.orEmpty().mapNotNull { it.name }.toSet()
+
+    /**
+     * Saves [rules] into [target] (team/file.json) in one write, replacing same-named rules, then
+     * refreshes them into Studio. The file also gets the shared variables the rules use, never a personal value.
+     */
+    fun addRulesToFile(target: String, rules: List<SharedRule>, active: Boolean) {
+        if (rules.isEmpty()) return
         val team = target.substringBefore('/')
-        writeRuleToFile(target, rule, "Add Network Rule")
+        writeRulesToFile(target, rules, if (rules.size == 1) "Add Network Rule" else "Add Network Rules")
         data.hiddenTeams.remove(team)
         refresh(notifyResult = false)
 
-        val studioName = studioName(team, rule.name.orEmpty())
-        if (active) studioRules().firstOrNull { it.name == studioName }?.isActive = true
+        val studioNames = rules.map { studioName(team, it.name.orEmpty()) }
+        if (active) studioRules().filter { it.name in studioNames }.forEach { it.isActive = true }
         NetworkInspectorBridge.findLiveTable(project)?.view?.table?.repaint()
+        val what = if (rules.size == 1) "rule \"${esc(studioNames.single())}\"" else "${rules.size} rules"
         notification(
-            "Added rule \"${esc(studioName)}\"",
+            "Added $what",
             "Saved to $ROOT_DIR/${esc(target)}" + (if (active) " and turned on" else "") + ". Commit the file to share it.",
             NotificationType.INFORMATION,
         ).notify(project)
     }
 
-    /** Upserts [rule] (named without its team prefix) into [target], with the shared variables its rules use. */
-    private fun writeRuleToFile(target: String, rule: SharedRule, commandName: String) {
+    /** Upserts [newRules] (named without their team prefix) into [target], with the shared variables its rules use. */
+    private fun writeRulesToFile(target: String, newRules: List<SharedRule>, commandName: String) {
         val existing = existingContent(target)
         val rules = existing?.rules.orEmpty().filter { it.name != null }.toMutableList()
-        RulesLogic.upsert(rules, rule)
+        newRules.forEach { RulesLogic.upsert(rules, it) }
         val vars = RulesLogic.exportVariables(
             existing?.variables.orEmpty(),
             NetworkInspectorBridge.variables(project).associate { it.name to it.value },
@@ -520,7 +535,7 @@ class SharedRulesService(private val project: Project) :
         val oldOrigin = originOf(rule.name)
         val wasActive = rule.isActive
 
-        writeRuleToFile(target, RuleMapper.toShared(rule).copy(name = base), "Save Network Rule to Team")
+        writeRulesToFile(target, listOf(RuleMapper.toShared(rule).copy(name = base)), "Save Network Rule to Team")
         if (oldOrigin != null && oldOrigin != target) {
             existingContent(oldOrigin)?.let { old ->
                 val oldBase = baseName(rule.name)
@@ -868,6 +883,12 @@ class SharedRulesService(private val project: Project) :
         }
     }
 
+    var recordFilter: String
+        get() = data.recordFilter
+        set(value) {
+            data.recordFilter = value
+        }
+
     fun scenarios(): List<SharedScenario> = runCatching { loadScenarios() }.getOrNull()?.scenarios.orEmpty().filter { !it.name.isNullOrBlank() }
 
     /** Values the active scenario sets; they apply between the shared value and this developer's own. */
@@ -926,11 +947,19 @@ class SharedRulesService(private val project: Project) :
     }
 
     /** Saves (or replaces) a scenario in scenarios.json and marks it as the active one. */
-    fun saveScenario(scenario: SharedScenario) {
+    fun saveScenario(scenario: SharedScenario, markActive: Boolean = true) {
         val name = scenario.name ?: error("A scenario needs a name")
         check(ScenarioLogic.VALID_NAME.matches(name)) { "Use letters, digits, spaces, _ - . in scenario names." }
         val updated = ScenarioLogic.upsert(loadScenarios(), scenario)
         writeFile(ScenarioLogic.FILE, RuleMapper.gson.toJson(updated) + "\n", "Save Network Rules Scenario")
+        if (!markActive) {
+            notification(
+                "Saved scenario \"${esc(name)}\"",
+                "Saved to $ROOT_DIR/${ScenarioLogic.FILE}. Commit it to share it; turn it on from the Scenario dropdown.",
+                NotificationType.INFORMATION,
+            ).notify(project)
+            return
+        }
         data.activeScenario = name
         applyVariablesToStudio()
         notification(

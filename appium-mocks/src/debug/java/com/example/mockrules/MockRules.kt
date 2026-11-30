@@ -24,6 +24,7 @@ object MockRules {
     private const val KEY_CALL_SERVER = "always_call_server"
     private const val KEY_SCENARIO = "scenario"
     private const val KEY_RECORD = "record"
+    private const val KEY_RECORD_FILTER = "record_filter"
     private const val SCENARIOS = "scenarios.json"
 
     /** Under the app's external files dir: `<team>/<file>.json` recorded by record mode, to pull with adb. */
@@ -56,6 +57,8 @@ object MockRules {
         /** Start record mode into this `team/file.json` (see [MockRulesRecorder]); null leaves it as it is. */
         record: String? = null,
         stopRecording: Boolean = false,
+        /** Only record URLs containing one of these; an empty list records everything, null leaves the filter as it is. */
+        recordFilter: List<String>? = null,
     ): String {
         init(context)
         // Load files and saved state first, so this change applies on top of earlier test steps.
@@ -66,10 +69,12 @@ object MockRules {
             Log.i(TAG, "Recording stopped: ${engine.recorder?.target} (${engine.recorder?.count} rules)")
             engine.recorder = null
         }
+        val filters = recordFilter ?: if (stopRecording) emptyList() else engine.recorder?.filters ?: savedRecordFilter(context)
         record?.let { raw ->
             val target = MockRulesRecorder.normalizeTarget(raw)
-            if (target == null) badRecordTarget = raw else if (engine.recorder?.target != target) startRecording(context, target)
+            if (target == null) badRecordTarget = raw else if (engine.recorder?.target != target) startRecording(context, target, filters)
         }
+        engine.recorder?.filters = filters
 
         // A scenario works like `only` with its rules, plus its variable values; explicit extras in the
         // same broadcast still apply on top (so --es var can supply a value the scenario leaves out).
@@ -97,6 +102,7 @@ object MockRules {
             .putBoolean(KEY_CALL_SERVER, engine.alwaysCallServer)
             .putString(KEY_SCENARIO, engine.activeScenario)
             .putString(KEY_RECORD, engine.recorder?.target)
+            .putString(KEY_RECORD_FILTER, engine.recorder?.filters.orEmpty().joinToString("\n"))
             .apply()
 
         if (reload) {
@@ -116,7 +122,10 @@ object MockRules {
     fun recordingFile(context: Context, target: String): File? =
         context.getExternalFilesDir(null)?.let { File(File(it, RECORDINGS), target) }
 
-    private fun startRecording(context: Context, target: String) {
+    private fun savedRecordFilter(context: Context): List<String> =
+        prefs(context).getString(KEY_RECORD_FILTER, null).orEmpty().split('\n').filter { it.isNotBlank() }
+
+    private fun startRecording(context: Context, target: String, filters: List<String>) {
         val file = recordingFile(context, target)
         if (file == null) {
             Log.w(TAG, "Can't record: no external files dir")
@@ -131,8 +140,9 @@ object MockRules {
                 file.writeText(text)
             },
             existingJson = existing,
+            filters = filters,
         )
-        Log.i(TAG, "Recording server responses to $file")
+        Log.i(TAG, "Recording server responses to $file" + if (filters.isEmpty()) "" else " (URLs containing ${filters.joinToString(" or ")})")
     }
 
     fun summary(): String {
@@ -146,7 +156,10 @@ object MockRules {
             append(" activeRules=").append(active.size).append('/').append(engine.allRules.size)
             if (engine.variableOverrides.isNotEmpty()) append(" vars=").append(engine.variableOverrides)
             if (engine.alwaysCallServer) append(" alwaysCallServer=true")
-            engine.recorder?.let { append(" recording=").append(it.target).append(" (").append(it.count).append(" rules)") }
+            engine.recorder?.let {
+                append(" recording=").append(it.target).append(" (").append(it.count).append(" rules)")
+                if (it.filters.isNotEmpty()) append(" recordFilter=").append(it.filters)
+            }
             if (unknown.isNotEmpty()) append(" NOT FOUND=").append(unknown)
         }
     }
@@ -188,7 +201,9 @@ object MockRules {
         engine.alwaysCallServer = p.getBoolean(KEY_CALL_SERVER, false)
         engine.activeScenario = p.getString(KEY_SCENARIO, null)
         // A recording in progress continues after the app restarts, adding to the same file.
-        p.getString(KEY_RECORD, null)?.let { target -> if (engine.recorder?.target != target) startRecording(context, target) }
+        p.getString(KEY_RECORD, null)?.let { target ->
+            if (engine.recorder?.target != target) startRecording(context, target, savedRecordFilter(context))
+        }
         Log.i(TAG, "Loaded ${engine.allRules.size} rule(s) from ${files.size} file(s) and ${engine.scenarios.size} scenario(s). ${summary()}")
     }
 
