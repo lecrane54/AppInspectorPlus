@@ -33,7 +33,7 @@ dependencies {
     "releaseImplementation"(okhttp)
     testImplementation("junit:junit:4.13.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
-    testImplementation("org.json:json:20260814") // android.jar's org.json is stubs only
+    testImplementation("org.json:json:20261213") // android.jar's org.json is stubs only
 }
 
 tasks.named("compileKotlin") {
